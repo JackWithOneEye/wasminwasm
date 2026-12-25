@@ -1,34 +1,35 @@
 use js_sys::{BigInt, Function, Uint8Array, WebAssembly};
 use wasm_bindgen::{JsCast, JsValue};
 
+/// A WASM function that takes a string and returns the address and length of another one.
 #[derive(Clone)]
-pub struct ZigWasm {
-    free_u8: Function,
-    malloc_u8: Function,
-    reverse_string: Function,
+pub struct StringWasm {
+    free: Function,
+    malloc: Function,
+    func: Function,
     wasm_memory: WebAssembly::Memory,
 }
 
-impl ZigWasm {
+impl StringWasm {
     pub fn new(
-        free_u8: Function,
-        malloc_u8: Function,
-        reverse_string: Function,
+        free: Function,
+        malloc: Function,
+        func: Function,
         wasm_memory: WebAssembly::Memory,
-    ) -> ZigWasm {
-        ZigWasm {
-            free_u8,
-            malloc_u8,
-            reverse_string,
+    ) -> StringWasm {
+        StringWasm {
+            free,
+            malloc,
+            func,
             wasm_memory,
         }
     }
 
-    pub fn reverse_string(&self, input: &String) -> Result<String, JsValue> {
+    pub fn call(&self, input: &String) -> Result<String, JsValue> {
         let call_ctx = JsValue::undefined();
         let input_len = input.as_bytes().len() as u32;
         let input_dest_ptr = self
-            .malloc_u8
+            .malloc
             .call1(&call_ctx, &input.len().into())?
             .as_f64()
             .unwrap() as u32;
@@ -37,7 +38,7 @@ impl ZigWasm {
         input_buffer.set(&Uint8Array::from(input.as_bytes()), 0);
 
         let output_ptr_and_len: BigInt = self
-            .reverse_string
+            .func
             .call2(&call_ctx, &input_dest_ptr.into(), &input_len.into())?
             .dyn_into()?;
         let output_ptr_and_len = Self::bigint_to_u64(output_ptr_and_len)?;
@@ -46,7 +47,7 @@ impl ZigWasm {
 
         let output_buffer = self.wasm_mem_subarray(output_ptr, output_ptr + output_len);
 
-        self.free_u8
+        self.free
             .call2(&call_ctx, &input_dest_ptr.into(), &input_len.into())?;
 
         String::from_utf8(output_buffer.to_vec()).map_err(|e| JsValue::from(&e.to_string()))

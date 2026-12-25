@@ -1,6 +1,6 @@
 services:
   wasminwasm:
-    # Run `sh build_wasm.sh` after changing go/ or zig/. Trunk rebuilds the rest by itself.
+    # Run `sh build_wasm.sh` after changing go/, zig/ or cobol/. Trunk rebuilds the rest by itself.
     command: trunk serve --address 127.0.0.1 --port "$PORT"
     health: /
     portal:

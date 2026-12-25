@@ -1,12 +1,12 @@
 use js_sys::Function;
 use leptos::prelude::*;
 use wasm_bindgen::JsValue;
-pub mod zig_wasm;
+pub mod string_wasm;
 // pub mod go;
-use zig_wasm::ZigWasm;
+use string_wasm::StringWasm;
 
 #[component]
-pub fn App(go_wasm_func: Function, zig_wasm: ZigWasm) -> impl IntoView {
+pub fn App(go_wasm_func: Function, zig_wasm: StringWasm, cobol_wasm: StringWasm) -> impl IntoView {
     let (input, set_input) = signal(
         if rand::random::<f32>() < 0.5 {
             "WASM UP YOUR ASS!!!"
@@ -32,7 +32,8 @@ pub fn App(go_wasm_func: Function, zig_wasm: ZigWasm) -> impl IntoView {
                     />
                 </div>
                 <Go input go_wasm_func/>
-                <Zig input zig_wasm/>
+                <StringWasmSays name="Zig" input wasm=zig_wasm/>
+                <StringWasmSays name="COBOL" input wasm=cobol_wasm/>
             </div>
         </div>
     }
@@ -58,9 +59,13 @@ fn Go(input: ReadSignal<String>, go_wasm_func: Function) -> impl IntoView {
 }
 
 #[component]
-fn Zig(input: ReadSignal<String>, zig_wasm: ZigWasm) -> impl IntoView {
-    let zig_wasm = StoredValue::new_local(zig_wasm);
-    let zig_wasm_says = move || match zig_wasm.with_value(|z| z.reverse_string(&input.get())) {
+fn StringWasmSays(
+    name: &'static str,
+    input: ReadSignal<String>,
+    wasm: StringWasm,
+) -> impl IntoView {
+    let wasm = StoredValue::new_local(wasm);
+    let wasm_says = move || match wasm.with_value(|w| w.call(&input.get())) {
         Ok(res) => res,
         Err(e) => {
             web_sys::console::error_1(&e);
@@ -69,8 +74,8 @@ fn Zig(input: ReadSignal<String>, zig_wasm: ZigWasm) -> impl IntoView {
     };
     view! {
         <div class="flex gap-1">
-            <span class="font-semibold">"Zig WASM says:"</span>
-            <span>{'"'} {zig_wasm_says} {'"'}</span>
+            <span class="font-semibold whitespace-nowrap">{name} " WASM says:"</span>
+            <span>{'"'} {wasm_says} {'"'}</span>
         </div>
     }
 }

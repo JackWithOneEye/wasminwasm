@@ -1,11 +1,12 @@
-use js_sys::{Function, Object, Reflect, WebAssembly};
+use js_sys::{Function, Object, Reflect, Uint8Array, WebAssembly};
 use leptos::{leptos_dom::logging::console_log, mount::mount_to_body, prelude::window, view};
 use wasm_bindgen::{prelude::Closure, JsCast, JsValue, UnwrapThrowExt};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
-use wasminwasm::{zig_wasm::ZigWasm, App};
+use wasminwasm::{string_wasm::StringWasm, App};
 
 const GO_WASM: &[u8] = include_bytes!("../wasm/go.wasm");
 const ZIG_WASM: &[u8] = include_bytes!("../wasm/zig.wasm");
+const COBOL_WASM: &[u8] = include_bytes!("../wasm/cobol.wasm");
 
 async fn init_go_wasm_func() -> Result<Function, JsValue> {
     let window = window();
@@ -22,7 +23,7 @@ async fn init_go_wasm_func() -> Result<Function, JsValue> {
     Reflect::get(&window, &"stringLenInfo".into())?.dyn_into()
 }
 
-async fn init_zig_wasm() -> Result<ZigWasm, JsValue> {
+async fn init_zig_wasm() -> Result<StringWasm, JsValue> {
     let import_object_env = Object::new();
     let log: Closure<dyn FnMut(JsValue)> =
         Closure::new(|arg: JsValue| web_sys::console::log_1(&arg));
@@ -42,12 +43,51 @@ async fn init_zig_wasm() -> Result<ZigWasm, JsValue> {
     let say_hello: Function = Reflect::get(&exports, &"sayHello".into())?.dyn_into()?;
     say_hello.call0(&JsValue::undefined())?;
 
-    let malloc_u8: Function = Reflect::get(&exports, &"mallocu8".into())?.dyn_into()?;
-    let free_u8: Function = Reflect::get(&exports, &"freeu8".into())?.dyn_into()?;
-    let reverse_string: Function = Reflect::get(&exports, &"reverseString".into())?.dyn_into()?;
-    let memory: WebAssembly::Memory = Reflect::get(&exports, &"memory".into())?.dyn_into()?;
+    string_wasm(&exports, "freeu8", "mallocu8", "reverseString")
+}
 
-    Ok(ZigWasm::new(free_u8, malloc_u8, reverse_string, memory))
+async fn init_cobol_wasm() -> Result<StringWasm, JsValue> {
+    let module: WebAssembly::Module =
+        JsFuture::from(WebAssembly::compile(&Uint8Array::from(COBOL_WASM)))
+            .await?
+            .dyn_into()?;
+
+    // The COBOL runtime imports WASI functions for files and the console. Fail them all with
+    // "bad file descriptor", because the program only works in memory.
+    const WASI_EBADF: i32 = 8;
+    let fail = Closure::<dyn Fn() -> i32>::new(|| WASI_EBADF).into_js_value();
+    let wasi = Object::new();
+    for import in WebAssembly::Module::imports(&module) {
+        Reflect::set(&wasi, &Reflect::get(&import, &"name".into())?, &fail)?;
+    }
+    let import_object = Object::new();
+    Reflect::set(&import_object, &"wasi_snapshot_preview1".into(), &wasi)?;
+
+    let wasm_instance: WebAssembly::Instance =
+        JsFuture::from(WebAssembly::instantiate_module(&module, &import_object))
+            .await?
+            .dyn_into()?;
+    let exports = wasm_instance.exports();
+
+    let initialize: Function = Reflect::get(&exports, &"_initialize".into())?.dyn_into()?;
+    initialize.call0(&JsValue::undefined())?;
+
+    string_wasm(&exports, "free", "malloc", "countCharacters")
+}
+
+fn string_wasm(
+    exports: &JsValue,
+    free: &str,
+    malloc: &str,
+    func: &str,
+) -> Result<StringWasm, JsValue> {
+    let export = |name: &str| Reflect::get(exports, &name.into());
+    Ok(StringWasm::new(
+        export(free)?.dyn_into()?,
+        export(malloc)?.dyn_into()?,
+        export(func)?.dyn_into()?,
+        export("memory")?.dyn_into()?,
+    ))
 }
 
 fn main() {
@@ -56,9 +96,10 @@ fn main() {
     spawn_local(async {
         let go_wasm_func = init_go_wasm_func().await.unwrap_throw();
         let zig_wasm = init_zig_wasm().await.unwrap_throw();
+        let cobol_wasm = init_cobol_wasm().await.unwrap_throw();
 
         mount_to_body(
-            move || view! {  <App go_wasm_func=go_wasm_func.clone() zig_wasm=zig_wasm.clone()/> },
+            move || view! { <App go_wasm_func=go_wasm_func.clone() zig_wasm=zig_wasm.clone() cobol_wasm=cobol_wasm.clone()/> },
         );
     });
 }

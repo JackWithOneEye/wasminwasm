@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepares an Amp orb: Rust, Go, Zig, Trunk, npm packages and a warm dev build.
+# Prepares an Amp orb: Rust, Go, Zig, GnuCOBOL, Trunk, npm packages and a warm dev build.
 # Amp runs this again on top of older snapshots, so every step skips work already done.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -57,6 +57,12 @@ install_zig() {
 	sudo ln -sf /usr/local/zig/zig /usr/local/bin/zig
 }
 
+install_cobol() {
+	command -v cobc >/dev/null && return
+	sudo apt-get update -qq
+	sudo apt-get install -y -qq --no-install-recommends gnucobol3
+}
+
 install_trunk() {
 	[ "$(trunk --version 2>/dev/null)" = "trunk $TRUNK_VERSION" ] && return
 	download "https://github.com/trunk-rs/trunk/releases/download/v$TRUNK_VERSION/trunk-x86_64-unknown-linux-gnu.tar.gz" \
@@ -69,7 +75,7 @@ install_npm_packages() {
 }
 
 # The Rust crate embeds these modules, so nothing compiles without them.
-build_go_and_zig_wasm() {
+build_wasm_modules() {
 	sh build_wasm.sh
 }
 
@@ -81,8 +87,9 @@ build_app() {
 step install_rust
 step install_go
 step install_zig
+step install_cobol
 step install_trunk
 step install_npm_packages
-step build_go_and_zig_wasm
+step build_wasm_modules
 step build_app
 echo "Setup finished in ${SECONDS}s"

@@ -1,0 +1,8 @@
+#!/bin/sh
+# C compiler for the COBOL runtime and for the C code that cobc generates.
+# WASI has no setjmp and fork. Only parts of the runtime that we never call use them.
+exec zig cc -target wasm32-wasi -Os -w \
+	-D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS \
+	-D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN \
+	-D_SETJMP_H '-Djmp_buf=void *' '-Dsetjmp(env)=0' '-Dlongjmp(env, value)=abort()' \
+	'-Dfork()=(-1)' "$@"
