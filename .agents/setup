@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb: Rust, Go, Zig, Trunk, npm packages and a warm dev build.
+# Amp runs this again on top of older snapshots, so every step skips work already done.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# go.mod and rust-toolchain.toml pin Go and Rust. The repository has no file that pins these two.
+ZIG_VERSION=0.17.1
+ZIG_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+TRUNK_VERSION=0.22.3
+TRUNK_SHA256=755255661b7742c87dcf7f966d71c5b0b36cc45ab937305f3a5d297c46f5e797
+GO_VERSION=$(awk '$1 == "go" { print $2 }' go/go.mod)
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+step() {
+	local start=$SECONDS
+	echo "==> $1"
+	"$1"
+	echo "<== $1: $((SECONDS - start))s"
+}
+
+# download URL SHA256 FILE
+download() {
+	curl -fsSL --compressed --retry 3 "$1" -o "$3"
+	echo "$2  $3" | sha256sum --check --quiet
+}
+
+install_rust() {
+	if [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+		curl -fsSL --compressed --retry 3 https://sh.rustup.rs -o "$tmp/rustup-init.sh"
+		sh "$tmp/rustup-init.sh" -y --profile minimal --default-toolchain none
+	fi
+	export PATH="$HOME/.cargo/bin:$PATH"
+	# Installs or updates the channel and targets from rust-toolchain.toml.
+	rustup toolchain install
+	rustup component add clippy rustfmt
+}
+
+install_go() {
+	[ "$(/usr/local/go/bin/go env GOVERSION 2>/dev/null)" = "go$GO_VERSION" ] && return
+	local url="https://dl.google.com/go/go$GO_VERSION.linux-amd64.tar.gz"
+	download "$url" "$(curl -fsSL "$url.sha256")" "$tmp/go.tar.gz"
+	sudo rm -rf /usr/local/go
+	sudo tar -C /usr/local -xzf "$tmp/go.tar.gz"
+	sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
+}
+
+install_zig() {
+	[ "$(zig version 2>/dev/null)" = "$ZIG_VERSION" ] && return
+	download "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" \
+		"$ZIG_SHA256" "$tmp/zig.tar.xz"
+	sudo rm -rf /usr/local/zig
+	sudo mkdir /usr/local/zig
+	sudo tar -C /usr/local/zig --strip-components=1 -xJf "$tmp/zig.tar.xz"
+	sudo ln -sf /usr/local/zig/zig /usr/local/bin/zig
+}
+
+install_trunk() {
+	[ "$(trunk --version 2>/dev/null)" = "trunk $TRUNK_VERSION" ] && return
+	download "https://github.com/trunk-rs/trunk/releases/download/v$TRUNK_VERSION/trunk-x86_64-unknown-linux-gnu.tar.gz" \
+		"$TRUNK_SHA256" "$tmp/trunk.tar.gz"
+	sudo tar -C /usr/local/bin -xzf "$tmp/trunk.tar.gz" trunk
+}
+
+install_npm_packages() {
+	npm install --no-package-lock --no-audit --no-fund
+}
+
+# The Rust crate embeds these modules, so nothing compiles without them.
+build_go_and_zig_wasm() {
+	sh build_wasm.sh
+}
+
+# Fills target/ and downloads the wasm-bindgen version that Trunk needs.
+build_app() {
+	trunk build
+}
+
+step install_rust
+step install_go
+step install_zig
+step install_trunk
+step install_npm_packages
+step build_go_and_zig_wasm
+step build_app
+echo "Setup finished in ${SECONDS}s"
