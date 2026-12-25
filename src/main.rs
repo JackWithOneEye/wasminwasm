@@ -1,7 +1,7 @@
 use js_sys::{Function, Object, Reflect, WebAssembly};
-use leptos::{leptos_dom::logging::console_log, mount_to_body, spawn_local, view, window};
+use leptos::{leptos_dom::logging::console_log, mount::mount_to_body, prelude::window, view};
 use wasm_bindgen::{prelude::Closure, JsCast, JsValue, UnwrapThrowExt};
-use wasm_bindgen_futures::JsFuture;
+use wasm_bindgen_futures::{spawn_local, JsFuture};
 use wasminwasm::{zig_wasm::ZigWasm, App};
 
 const GO_WASM: &[u8] = include_bytes!("../wasm/go.wasm");

@@ -1,6 +1,5 @@
 use js_sys::Function;
-use leptos::*;
-use rand::Rng;
+use leptos::prelude::*;
 use wasm_bindgen::JsValue;
 pub mod zig_wasm;
 // pub mod go;
@@ -8,9 +7,8 @@ use zig_wasm::ZigWasm;
 
 #[component]
 pub fn App(go_wasm_func: Function, zig_wasm: ZigWasm) -> impl IntoView {
-    let mut rng = rand::thread_rng();
-    let (input, set_input) = create_signal(
-        if rng.gen::<f32>() < 0.5 {
+    let (input, set_input) = signal(
+        if rand::random::<f32>() < 0.5 {
             "WASM UP YOUR ASS!!!"
         } else {
             "Yup... it's WASM time!"
@@ -30,7 +28,7 @@ pub fn App(go_wasm_func: Function, zig_wasm: ZigWasm) -> impl IntoView {
                         id="input"
                         type="text"
                         prop:value=input
-                        on:input=move |ev| { set_input(event_target_value(&ev)) }
+                        on:input=move |ev| { set_input.set(event_target_value(&ev)) }
                     />
                 </div>
                 <Go input go_wasm_func/>
@@ -42,10 +40,11 @@ pub fn App(go_wasm_func: Function, zig_wasm: ZigWasm) -> impl IntoView {
 
 #[component]
 fn Go(input: ReadSignal<String>, go_wasm_func: Function) -> impl IntoView {
-    let call_ctx = JsValue::undefined();
+    // JS values are not `Send`, which view closures require, so keep them in local storage.
+    let go_wasm_func = StoredValue::new_local(go_wasm_func);
     let go_wasm_says = move || {
         go_wasm_func
-            .call1(&call_ctx, &input().into())
+            .with_value(|f| f.call1(&JsValue::undefined(), &input.get().into()))
             .unwrap()
             .as_string()
             .unwrap()
@@ -60,7 +59,8 @@ fn Go(input: ReadSignal<String>, go_wasm_func: Function) -> impl IntoView {
 
 #[component]
 fn Zig(input: ReadSignal<String>, zig_wasm: ZigWasm) -> impl IntoView {
-    let zig_wasm_says = move || match zig_wasm.reverse_string(&input()) {
+    let zig_wasm = StoredValue::new_local(zig_wasm);
+    let zig_wasm_says = move || match zig_wasm.with_value(|z| z.reverse_string(&input.get())) {
         Ok(res) => res,
         Err(e) => {
             web_sys::console::error_1(&e);
